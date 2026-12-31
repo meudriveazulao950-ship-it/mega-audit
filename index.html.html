@@ -655,14 +655,26 @@
       reader.onload = function(evt) {
         try {
           const data = JSON.parse(evt.target.result);
-          if (!Array.isArray(data.games) || !Array.isArray(data.lots)) {
-            throw new Error('Formato de backup inválido.');
-          }
+         if (Array.isArray(data)) {
+          games = data.map((g, i) => ({
+            id: g.id || `jogo-${i + 1}`,
+            lot: g.lot || g.lote || 'Lote Importado',
+            page: g.page || g.pagina || 1,
+            purchase: g.purchase || g.compra || '',
+            contest: g.contest || g.concurso || '3100',
+            status: g.status || g.situacao || 'Efetivada',
+            numbers: (g.numbers || g.dezenas || []).map(Number).sort((a, b) => a - b)
+          }));
+          lots = [...new Set(games.map(g => g.lot))];
+        } else if (Array.isArray(data.games) && Array.isArray(data.lots)) {
           lots = data.lots;
           games = data.games;
-          currentPage = 1;
-          renderAll();
-          showToast(`Backup restaurado: ${games.length.toLocaleString('pt-BR')} jogos!`);
+        } else {
+          throw new Error('Formato de backup inválido.');
+        }
+        currentPage = 1;
+        renderAll();
+        showToast(`Backup restaurado: ${games.length.toLocaleString('pt-BR')} jogos!`);
         } catch (err) {
           showToast('Erro ao importar JSON: ' + err.message, 'error');
         }
