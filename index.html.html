@@ -655,13 +655,16 @@
       reader.onload = function(evt) {
         try {
           const data = JSON.parse(evt.target.result);
-         if (Array.isArray(data)) {
+        if (Array.isArray(data)) {
           games = data.map((g, i) => {
             const dz = (g.numbers || g.dezenas || g.nums || []).map(Number).sort((a, b) => a - b);
+            const lotName = g.lot || g.lote || 'Lote Importado';
             return {
               id: g.id || `jogo-${i + 1}`,
-              lot: g.lot || g.lote || 'Lote Importado',
-              lote: g.lote || g.lot || 'Lote Importado',
+              lot: lotName,
+              lote: lotName,
+              lotName: lotName,
+              file: lotName,
               page: g.page || g.pagina || 1,
               pagina: g.pagina || g.page || 1,
               purchase: g.purchase || g.compra || '',
@@ -671,10 +674,26 @@
               status: g.status || g.situacao || 'Efetivada',
               situacao: g.situacao || g.status || 'Efetivada',
               numbers: dz,
-              dezenas: dz
+              dezenas: dz,
+              nums: dz,
+              dz: dz
             };
           });
-          lots = [...new Set(games.map(g => g.lot))];
+          const lotNames = [...new Set(games.map(g => g.lot))];
+          lots = lotNames.map(name => {
+            const count = games.filter(g => g.lot === name).length;
+            return {
+              id: name,
+              name: name,
+              nome: name,
+              file: name,
+              title: name,
+              count: count,
+              total: count,
+              gamesCount: count,
+              qtd: count
+            };
+          });
         } else if (Array.isArray(data.games) && Array.isArray(data.lots)) {
           lots = data.lots;
           games = data.games;
