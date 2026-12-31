@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MegaAudit — Conferidor de Mega-Sena</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PDF.js (Leitura client-side de PDFs das Loterias Online da CAIXA) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            brand: { 50: '#ecfdf5', 100: '#d1fae5', 500: '#10b981', 600: '#059669', 700: '#047857' },
+            accent: { 50: '#fff7ed', 100: '#ffedd5', 500: '#f97316', 600: '#ea580c', 700: '#c2410c' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Inter', system-ui, sans-serif; background-color: #f8fafc; color: #0f172a; }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: #f1f5f9; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"] { -moz-appearance: textfield; }
+    @keyframes fadeInUp { from { transform: translateY(8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .anim-in { animation: fadeInUp 0.2s ease-out forwards; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-[#f8fafc] text-slate-900">
+
+  <!-- Toast de Notificações -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Inputs ocultos -->
+  <input id="pdf-input" type="file" accept=".pdf" multiple class="hidden" onchange="handlePdfFiles(event.target.files); event.target.value='';" />
+  <input id="json-input" type="file" accept=".json" class="hidden" onchange="importJSON(event); event.target.value='';" />
+
+  <!-- Header Superior -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 lg:px-8 py-3.5">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 flex items-center justify-center shadow-md shadow-emerald-600/20 shrink-0">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight leading-none">MegaAudit</h1>
+          <p class="text-[11px] sm:text-xs font-semibold text-emerald-600 mt-0.5">Conferidor de Mega-Sena • Múltiplos PDFs CAIXA</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="document.getElementById('pdf-input').click()" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+          </svg>
+          Adicionar PDFs
+        </button>
+        <button onclick="document.getElementById('json-input').click()" class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-bold px-3 py-2 rounded-xl transition">
+          Importar JSON
+        </button>
+        <button onclick="exportJSON()" class="inline-flex items-center gap-1.5 bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold px-3 py-2 rounded-xl transition shadow-sm">
+          Backup JSON
+        </button>
+        <button onclick="exportCSV()" class="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-3 py-2 rounded-xl transition">
+          CSV
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- 1. CONFERIDOR INSTANTÂNEO DE SORTEIO -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+            Conferir Resultado da Mega-Sena
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">Digite as 6 dezenas sorteadas (avança automático) ou cole o resultado inteiro de uma vez.</p>
+        </div>
+        <div class="flex items-center gap-2 w-full lg:w-80">
+          <input id="paste-draw" type="text" placeholder="Ex.: 04 12 23 35 48 59" oninput="handlePasteDraw(this.value)" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+      </div>
+
+      <div class="flex flex-col md:flex-row items-center gap-4">
+        <div class="grid grid-cols-6 gap-2 sm:gap-3 w-full md:w-auto" id="draw-inputs">
+          <input id="d0" type="number" min="1" max="60" maxlength="2" placeholder="00" oninput="onBallInput(0)" onkeydown="onBallKey(event,0)" class="w-full md:w-16 h-14 sm:h-16 text-center text-xl sm:text-2xl font-black text-emerald-700 bg-emerald-50/70 border-2 border-emerald-200 rounded-2xl focus:outline-none focus:border-emerald-600 focus:bg-white transition" />
+          <input id="d1" type="number" min="1" max="60" maxlength="2" placeholder="00" oninput="onBallInput(1)" onkeydown="onBallKey(event,1)" class="w-full md:w-16 h-14 sm:h-16 text-center text-xl sm:text-2xl font-black text-emerald-700 bg-emerald-50/70 border-2 border-emerald-200 rounded-2xl focus:outline-none focus:border-emerald-600 focus:bg-white transition" />
+          <input id="d2" type="number" min="1" max="60" maxlength="2" placeholder="00" oninput="onBallInput(2)" onkeydown="onBallKey(event,2)" class="w-full md:w-16 h-14 sm:h-16 text-center text-xl sm:text-2xl font-black text-emerald-700 bg-emerald-50/70 border-2 border-emerald-200 rounded-2xl focus:outline-none focus:border-emerald-600 focus:bg-white transition" />
+          <input id="d3" type="number" min="1" max="60" maxlength="2" placeholder="00" oninput="onBallInput(3)" onkeydown="onBallKey(event,3)" class="w-full md:w-16 h-14 sm:h-16 text-center text-xl sm:text-2xl font-black text-emerald-700 bg-emerald-50/70 border-2 border-emerald-200 rounded-2xl focus:outline-none focus:border-emerald-600 focus:bg-white transition" />
+          <input id="d4" type="number" min="1" max="60" maxlength="2" placeholder="00" oninput="onBallInput(4)" onkeydown="onBallKey(event,4)" class="w-full md:w-16 h-14 sm:h-16 text-center text-xl sm:text-2xl font-black text-emerald-700 bg-emerald-50/70 border-2 border-emerald-200 rounded-2xl focus:outline-none focus:border-emerald-600 focus:bg-white transition" />
+          <input id="d5" type="number" min="1" max="60" maxlength="2" placeholder="00" oninput="onBallInput(5)" onkeydown="onBallKey(event,5)" class="w-full md:w-16 h-14 sm:h-16 text-center text-xl sm:text-2xl font-black text-emerald-700 bg-emerald-50/70 border-2 border-emerald-200 rounded-2xl focus:outline-none focus:border-emerald-600 focus:bg-white transition" />
+        </div>
+
+        <div class="flex items-center gap-2.5 w-full md:w-auto md:ml-auto">
+          <button onclick="checkDraw()" class="flex-1 md:flex-none bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm px-6 py-3.5 rounded-2xl transition shadow-md shadow-emerald-600/20">
+            Conferir Sorteio
+          </button>
+          <button onclick="clearDraw()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm px-5 py-3.5 rounded-2xl transition">
+            Limpar
+          </button>
+        </div>
+      </div>
+
+      <div id="draw-active-banner" class="hidden mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="font-bold text-slate-500 uppercase tracking-wider">Sorteio Ativo:</span>
+          <div id="draw-active-balls" class="flex items-center gap-1.5"></div>
+        </div>
+        <span id="draw-active-summary" class="font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full"></span>
+      </div>
+    </section>
+
+    <!-- 2. IMPORTADOR DE MÚLTIPLOS PDFs -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div id="dropzone" ondragover="event.preventDefault(); this.classList.add('border-emerald-500','bg-emerald-50/50');" ondragleave="this.classList.remove('border-emerald-500','bg-emerald-50/50');" ondrop="handleDrop(event)" class="lg:col-span-2 bg-white rounded-2xl border-2 border-dashed border-slate-300 hover:border-emerald-500 transition p-6 text-center flex flex-col items-center justify-center">
+        <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-3">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
+          </svg>
+        </div>
+        <h3 class="text-sm sm:text-base font-bold text-slate-900">Arraste e solte seus PDFs das Loterias Online da CAIXA</h3>
+        <p class="text-xs text-slate-500 mt-1 max-w-lg">
+          Suporta dezenas de PDFs de uma só vez (jogos de 6 a 15 dezenas). Agrupamento inteligente por linha (coordenada Y) para ignorar rodapés, datas, URLs e CNPJ.
+        </p>
+        <button onclick="document.getElementById('pdf-input').click()" class="mt-4 bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-xl transition shadow-sm">
+          Selecionar Arquivos .pdf
+        </button>
+
+        <!-- Barra de Progresso -->
+        <div id="progress-wrap" class="hidden w-full max-w-md mt-4 text-left space-y-1.5">
+          <div class="flex items-center justify-between text-[11px] font-bold">
+            <span id="progress-label" class="text-emerald-700 truncate pr-2">Lendo PDFs...</span>
+            <span id="progress-pct" class="text-slate-600">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+            <div id="progress-bar" class="h-full bg-gradient-to-r from-emerald-600 to-emerald-400 rounded-full transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lista de Lotes Importados -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col max-h-72">
+        <div class="flex items-center justify-between pb-2.5 border-b border-slate-100">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Lotes Importados (<span id="lots-count">0</span>)</h3>
+          <button onclick="clearAllLots()" class="text-[11px] font-bold text-rose-600 hover:text-rose-700">Limpar tudo</button>
+        </div>
+        <div id="lots-list" class="flex-1 overflow-y-auto scrollbar-thin divide-y divide-slate-100 mt-1 text-xs">
+          <p class="text-slate-400 text-center py-8">Nenhum PDF importado ainda.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. CARDS DE RESUMO (CLICÁVEIS) -->
+    <section class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5" id="summary-cards"></section>
+
+    <!-- 4. FILTROS & LISTA DE JOGOS (PAGINADA) -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="p-4 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex flex-col sm:flex-row gap-2.5 flex-1">
+          <div class="relative flex-1 max-w-md">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
+            </svg>
+            <input id="search-input" type="text" oninput="currentPage=1; renderGames()" placeholder="Buscar dezena (ex.: 04 22), PDF ou concurso..." class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <select id="lot-filter" onchange="currentPage=1; renderGames()" class="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 max-w-xs">
+            <option value="ALL">Todos os Lotes / PDFs</option>
+          </select>
+        </div>
+
+        <div class="flex items-center justify-between md:justify-end gap-3 text-xs text-slate-500">
+          <span id="games-count-label" class="font-semibold">0 jogos</span>
+          <div id="pagination-top" class="flex items-center gap-1.5"></div>
+        </div>
+      </div>
+
+      <div id="games-list" class="divide-y divide-slate-100">
+        <div class="p-10 text-center text-sm text-slate-400">
+          Importe seus PDFs das Loterias Online da CAIXA ou um backup JSON para começar.
+        </div>
+      </div>
+
+      <div id="pagination-bottom" class="p-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-center gap-2 text-xs"></div>
+    </section>
+
+  </main>
+
+  <footer class="py-5 text-center text-[11px] text-slate-400">
+    MegaAudit • Processamento 100% local no navegador (seus PDFs não saem do seu computador/celular).
+  </footer>
+
+  <script>
+    // Configura worker do PDF.js via CDN oficial
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // Estado global
+    let lots = []; // [{ id, name, purchaseNumber, count }]
+    let games = []; // [{ id, lotId, lotName, page, purchaseNumber, contest, status, nums: [] }]
+    let drawnNumbers = []; // [4, 12, 23, 35, 48, 59]
+    let activeHitFilter = 'ALL'; // 'ALL', 6, 5, 4, 3, 2, 1, 0
+    let currentPage = 1;
+    const PAGE_SIZE = 50;
+
+    function pad2(n) { return String(n).padStart(2, '0'); }
+
+    function showToast(msg, type = 'success') {
+      const c = document.getElementById('toast-container');
+      const cls = type === 'success' ? 'bg-emerald-600' : type === 'warning' ? 'bg-orange-500' : 'bg-rose-600';
+      const el = document.createElement('div');
+      el.className = `${cls} text-white pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold anim-in`;
+      el.textContent = msg;
+      c.appendChild(el);
+      setTimeout(() => el.remove(), 3500);
+    }
+
+    // =========================================================================
+    // INPUTS DO SORTEIO
+    // =========================================================================
+    function onBallInput(idx) {
+      const el = document.getElementById('d' + idx);
+      let val = el.value.replace(/\D/g, '');
+      if (val.length > 2) val = val.slice(0, 2);
+      if (val !== '' && parseInt(val, 10) > 60) val = '60';
+      el.value = val;
+      if (val.length === 2 && idx < 5) {
+        document.getElementById('d' + (idx + 1)).focus();
+      }
+    }
+
+    function onBallKey(e, idx) {
+      if (e.key === 'Backspace' && e.target.value === '' && idx > 0) {
+        document.getElementById('d' + (idx - 1)).focus();
+      } else if (e.key === 'Enter') {
+        checkDraw();
+      }
+    }
+
+    function handlePasteDraw(text) {
+      const matches = text.match(/\b([0-5]?\d|60)\b/g);
+      if (!matches) return;
+      const valid = [];
+      for (const m of matches) {
+        const n = parseInt(m, 10);
+        if (n >= 1 && n <= 60 && !valid.includes(n)) valid.push(n);
+        if (valid.length === 6) break;
+      }
+      if (valid.length > 0) {
+        for (let i = 0; i < 6; i++) {
+          document.getElementById('d' + i).value = valid[i] ? pad2(valid[i]) : '';
+        }
+        if (valid.length === 6) checkDraw();
+      }
+    }
+
+    function checkDraw() {
+      const nums = [];
+      for (let i = 0; i < 6; i++) {
+        const raw = document.getElementById('d' + i).value.trim();
+        if (!raw) continue;
+        const n = parseInt(raw, 10);
+        if (isNaN(n) || n < 1 || n > 60) {
+          showToast('Digite apenas dezenas válidas entre 01 e 60.', 'error');
+          return;
+        }
+        if (nums.includes(n)) {
+          showToast(`A dezena ${pad2(n)} está repetida!`, 'warning');
+          return;
+        }
+        nums.push(n);
+      }
+      if (nums.length !== 6) {
+        showToast('Preencha as 6 dezenas sorteadas para conferir.', 'warning');
+        return;
+      }
+      drawnNumbers = nums.sort((a, b) => a - b);
+      currentPage = 1;
+      activeHitFilter = 'ALL';
+      renderAll();
+
+      const counts = getHitCounts();
+      const banner = document.getElementById('draw-active-banner');
+      banner.classList.remove('hidden');
+      document.getElementById('draw-active-balls').innerHTML = drawnNumbers
+        .map(n => `<span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-emerald-600 text-white font-extrabold text-xs shadow-sm">${pad2(n)}</span>`)
+        .join('');
+      const premios = counts[6] + counts[5] + counts[4];
+      document.getElementById('draw-active-summary').textContent = premios > 0
+        ? `${premios} bilhete(s) premiado(s)! (Sena: ${counts[6]} | Quina: ${counts[5]} | Quadra: ${counts[4]})`
+        : 'Nenhuma Sena, Quina ou Quadra encontrada.';
+
+      showToast('Sorteio conferido com sucesso!', 'success');
+    }
+
+    function clearDraw() {
+      drawnNumbers = [];
+      for (let i = 0; i < 6; i++) document.getElementById('d' + i).value = '';
+      document.getElementById('paste-draw').value = '';
+      document.getElementById('draw-active-banner').classList.add('hidden');
+      activeHitFilter = 'ALL';
+      currentPage = 1;
+      renderAll();
+    }
+
+    // =========================================================================
+    // IMPORTAÇÃO E PARSER DE PDFs (PDF.js com agrupamento por coordenada Y)
+    // =========================================================================
+    function handleDrop(e) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('border-emerald-500', 'bg-emerald-50/50');
+      const files = [...(e.dataTransfer?.files || [])].filter(f => f.name.toLowerCase().endsWith('.pdf'));
+      if (files.length === 0) {
+        showToast('Selecione apenas arquivos .pdf', 'warning');
+        return;
+      }
+      handlePdfFiles(files);
+    }
+
+    function setProgress(pct, label) {
+      const wrap = document.getElementById('progress-wrap');
+      wrap.classList.remove('hidden');
+      document.getElementById('progress-bar').style.width = pct + '%';
+      document.getElementById('progress-pct').textContent = pct + '%';
+      document.getElementById('progress-label').textContent = label;
+    }
+
+    async function handlePdfFiles(fileList) {
+      if (!window.pdfjsLib) {
+        showToast('Biblioteca PDF.js não carregada. Verifique sua conexão.', 'error');
+        return;
+      }
+      const files = [...fileList].filter(f => f.name.toLowerCase().endsWith('.pdf'));
+      if (files.length === 0) return;
+
+      let totalImported = 0;
+      for (let fIdx = 0; fIdx < files.length; fIdx++) {
+        const file = files[fIdx];
+        const basePct = Math.round((fIdx / files.length) * 100);
+        setProgress(basePct, `Lendo (${fIdx + 1}/${files.length}): ${file.name}`);
+
+        try {
+          const buf = await file.arrayBuffer();
+          const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+          const lotId = 'lot_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+          let purchaseNumber = '';
+          const lotGames = [];
+
+          for (let p = 1; p <= pdf.numPages; p++) {
+            const page = await pdf.getPage(p);
+            const content = await page.getTextContent();
+
+            // Agrupa itens de texto pela coordenada Y (tolerância de 4px para mesma linha)
+            const rowsMap = new Map();
+            for (const item of content.items) {
+              const str = String(item.str || '').trim();
+              if (!str) continue;
+              const y = Math.round(item.transform[5] / 4) * 4;
+              const x = item.transform[4];
+              if (!rowsMap.has(y)) rowsMap.set(y, []);
+              rowsMap.get(y).push({ x, str });
+            }
+
+            // Ordena de cima para baixo (Y decrescente) e dentro da linha da esquerda para direita (X crescente)
+            const sortedYs = [...rowsMap.keys()].sort((a, b) => b - a);
+            for (const y of sortedYs) {
+              const tokens = rowsMap.get(y).sort((a, b) => a.x - b.x).map(t => t.str);
+              const lineText = tokens.join(' ');
+
+              // Captura número da compra (ex.: "Número da Compra: 682575189")
+              if (!purchaseNumber) {
+                const mComp = lineText.match(/N[uú]mero\s+da\s+Compra\s*:?\s*(\d+)/i);
+                if (mComp) purchaseNumber = mComp[1];
+              }
+
+              // Ignora linhas de rodapé/cabeçalho óbvios
+              if (/loteriasonline|https?:\/\/|cnpj|ouvidoria|suporte|telefone|cep\s+\d|data\s+da\s+compra|hora\s+da\s+compra|total\s+da\s+compra|total\s+de\s+apostas|0800|4004/i.test(lineText)) {
+                continue;
+              }
+
+              // Regra principal: linha de aposta da CAIXA contém concurso (4 dígitos ex.: 3100),
+              // situação (Efetivada ou Em Processamento) e/ou valor em R$
+              const hasStatus = /Efetivada|Em\s+Processamento/i.test(lineText);
+              const hasContest = lineText.match(/\b(\d{4})\b/);
+              const hasValue = /R\$\s*\d+/i.test(lineText);
+
+              if (hasStatus || (hasContest && hasValue)) {
+                // Isola a parte antes do concurso/situação/valor para pegar apenas as dezenas
+                let betPart = lineText.split(/\b\d{4}\b|Efetivada|Em\s+Processamento|R\$/i)[0] || '';
+                const rawNums = betPart.match(/\b\d{1,2}\b/g) || [];
+                const nums = [];
+                for (const rn of rawNums) {
+                  const n = parseInt(rn, 10);
+                  if (n >= 1 && n <= 60 && !nums.includes(n)) nums.push(n);
+                }
+                if (nums.length >= 6 && nums.length <= 15) {
+                  nums.sort((a, b) => a - b);
+                  const status = /Em\s+Processamento/i.test(lineText) ? 'Em Processamento' : 'Efetivada';
+                  const contest = hasContest ? hasContest[1] : '-';
+                  lotGames.push({
+                    id: lotId + '_' + (lotGames.length + 1),
+                    lotId,
+                    lotName: file.name,
+                    page: p,
+                    purchaseNumber: purchaseNumber || '',
+                    contest,
+                    status,
+                    nums
+                  });
+                }
+              }
+            }
+          }
+
+          if (lotGames.length > 0) {
+            // Atualiza purchaseNumber em jogos que vieram antes de ler o campo
+            if (purchaseNumber) lotGames.forEach(g => { if (!g.purchaseNumber) g.purchaseNumber = purchaseNumber; });
+            lots.push({ id: lotId, name: file.name, purchaseNumber, count: lotGames.length });
+            games.push(...lotGames);
+            totalImported += lotGames.length;
+          } else {
+            showToast(`Nenhuma aposta encontrada em ${file.name}.`, 'warning');
+          }
+        } catch (err) {
+          console.error(err);
+          showToast(`Erro ao ler ${file.name}: ${err.message}`, 'error');
+        }
+      }
+
+      setProgress(100, `Concluído! ${totalImported.toLocaleString('pt-BR')} jogos adicionados.`);
+      setTimeout(() => document.getElementById('progress-wrap').classList.add('hidden'), 3000);
+      currentPage = 1;
+      renderAll();
+      if (totalImported > 0) showToast(`${totalImported.toLocaleString('pt-BR')} jogos importados com sucesso!`);
+    }
+
+    function removeLot(lotId) {
+      lots = lots.filter(l => l.id !== lotId);
+      games = games.filter(g => g.lotId !== lotId);
+      if (document.getElementById('lot-filter').value === lotId) {
+        document.getElementById('lot-filter').value = 'ALL';
+      }
+      currentPage = 1;
+      renderAll();
+      showToast('Lote removido.', 'warning');
+    }
+
+    function clearAllLots() {
+      lots = [];
+      games = [];
+      activeHitFilter = 'ALL';
+      currentPage = 1;
+      renderAll();
+      showToast('Todos os lotes foram removidos.', 'warning');
+    }
+
+    // =========================================================================
+    // CONTAGEM, FILTROS & RENDERIZAÇÃO
+    // =========================================================================
+    function countHits(nums) {
+      if (drawnNumbers.length !== 6) return null;
+      let hits = 0;
+      for (const n of nums) {
+        if (drawnNumbers.includes(n)) hits++;
+      }
+      return hits;
+    }
+
+    function getHitCounts() {
+      const c = { ALL: games.length, 6: 0, 5: 0, 4: 0, 3: 0, 2: 0, 1: 0, 0: 0 };
+      if (drawnNumbers.length !== 6) return c;
+      for (const g of games) {
+        const h = countHits(g.nums);
+        c[h] = (c[h] || 0) + 1;
+      }
+      return c;
+    }
+
+    function setHitFilter(f) {
+      activeHitFilter = f;
+      currentPage = 1;
+      renderSummaryCards();
+      renderGames();
+    }
+
+    function renderLots() {
+      document.getElementById('lots-count').textContent = lots.length;
+      const listEl = document.getElementById('lots-list');
+      const selectEl = document.getElementById('lot-filter');
+      const prevVal = selectEl.value;
+
+      if (lots.length === 0) {
+        listEl.innerHTML = `<p class="text-slate-400 text-center py-8">Nenhum PDF importado ainda.</p>`;
+        selectEl.innerHTML = `<option value="ALL">Todos os Lotes / PDFs</option>`;
+        return;
+      }
+
+      listEl.innerHTML = lots.map(l => `
+        <div class="py-2 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="font-bold text-slate-800 truncate" title="${l.name}">${l.name}</p>
+            <p class="text-[11px] text-slate-500">${l.count} jogos ${l.purchaseNumber ? '• Compra #' + l.purchaseNumber : ''}</p>
+          </div>
+          <button onclick="removeLot('${l.id}')" class="shrink-0 text-rose-500 hover:text-rose-700 hover:bg-rose-50 p-1.5 rounded-lg transition" title="Remover lote">✕</button>
+        </div>
+      `).join('');
+
+      selectEl.innerHTML = `<option value="ALL">Todos os Lotes / PDFs (${lots.length})</option>` +
+        lots.map(l => `<option value="${l.id}">${l.name} (${l.count})</option>`).join('');
+      if ([...selectEl.options].some(o => o.value === prevVal)) selectEl.value = prevVal;
+    }
+
+    function renderSummaryCards() {
+      const c = getHitCounts();
+      const cards = [
+        { id: 'ALL', label: 'Total Jogos', val: c.ALL, cls: 'text-slate-900', ring: 'border-slate-300', activeBg: 'bg-slate-900 text-white' },
+        { id: 6, label: 'Sena (6)', val: c[6], cls: 'text-emerald-700', ring: 'border-emerald-300', activeBg: 'bg-emerald-600 text-white' },
+        { id: 5, label: 'Quina (5)', val: c[5], cls: 'text-amber-600', ring: 'border-amber-300', activeBg: 'bg-amber-500 text-white' },
+        { id: 4, label: 'Quadra (4)', val: c[4], cls: 'text-orange-600', ring: 'border-orange-300', activeBg: 'bg-orange-500 text-white' },
+        { id: 3, label: '3 Acertos', val: c[3], cls: 'text-slate-700', ring: 'border-slate-200', activeBg: 'bg-emerald-600 text-white' },
+        { id: 2, label: '2 Acertos', val: c[2], cls: 'text-slate-600', ring: 'border-slate-200', activeBg: 'bg-slate-700 text-white' },
+        { id: 1, label: '1 Acerto', val: c[1], cls: 'text-slate-500', ring: 'border-slate-200', activeBg: 'bg-slate-600 text-white' },
+        { id: 0, label: '0 Acertos', val: c[0], cls: 'text-slate-400', ring: 'border-slate-200', activeBg: 'bg-slate-500 text-white' }
+      ];
+
+      document.getElementById('summary-cards').innerHTML = cards.map(card => {
+        const isActive = activeHitFilter === card.id;
+        return `<button onclick="setHitFilter(${typeof card.id === 'string' ? `'${card.id}'` : card.id})" class="p-3 rounded-2xl border text-left transition shadow-sm ${isActive ? card.activeBg + ' border-transparent shadow-md' : 'bg-white ' + card.ring + ' hover:border-emerald-500'}">
+          <p class="text-[10px] font-bold uppercase tracking-wider ${isActive ? 'opacity-90' : 'text-slate-500'}">${card.label}</p>
+          <p class="text-xl font-extrabold mt-0.5 ${isActive ? 'text-white' : card.cls}">${Number(card.val).toLocaleString('pt-BR')}</p>
+        </button>`;
+      }).join('');
+    }
+
+    function renderGames() {
+      const lotId = document.getElementById('lot-filter').value;
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      const qNums = (q.match(/\b\d{1,2}\b/g) || []).map(x => parseInt(x, 10)).filter(n => n >= 1 && n <= 60);
+
+      let filtered = games.filter(g => {
+        if (lotId !== 'ALL' && g.lotId !== lotId) return false;
+        if (drawnNumbers.length === 6 && activeHitFilter !== 'ALL') {
+          if (countHits(g.nums) !== activeHitFilter) return false;
+        }
+        if (q) {
+          const textMatch = (`${g.lotName} ${g.contest} ${g.purchaseNumber}`).toLowerCase().includes(q);
+          const numMatch = qNums.length > 0 && qNums.every(n => g.nums.includes(n));
+          if (!textMatch && !numMatch) return false;
+        }
+        return true;
+      });
+
+      // Quando há sorteio ativo, ordena pelos maiores acertos primeiro
+      if (drawnNumbers.length === 6) {
+        filtered.sort((a, b) => countHits(b.nums) - countHits(a.nums));
+      }
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+      const start = (currentPage - 1) * PAGE_SIZE;
+      const pageItems = filtered.slice(start, start + PAGE_SIZE);
+
+      document.getElementById('games-count-label').textContent = `Exibindo ${pageItems.length} de ${filtered.length.toLocaleString('pt-BR')} jogo(s)`;
+
+      const pagHtml = totalPages > 1 ? `
+        <button onclick="if(currentPage>1){currentPage--;renderGames();}" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700">‹ Anterior</button>
+        <span class="font-semibold text-slate-600 px-1">Pág. ${currentPage} / ${totalPages}</span>
+        <button onclick="if(currentPage<${totalPages}){currentPage++;renderGames();}" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700">Próxima ›</button>
+      ` : '';
+      document.getElementById('pagination-top').innerHTML = pagHtml;
+      document.getElementById('pagination-bottom').innerHTML = pagHtml;
+
+      const listEl = document.getElementById('games-list');
+      if (pageItems.length === 0) {
+        listEl.innerHTML = `<div class="p-10 text-center text-sm text-slate-400">Nenhum jogo encontrado para os filtros atuais.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = pageItems.map(g => {
+        const hits = countHits(g.nums);
+        let badge = '';
+        if (hits !== null) {
+          if (hits === 6) badge = `<span class="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-600 text-white shadow-sm">SENA • 6 ACERTOS</span>`;
+          else if (hits === 5) badge = `<span class="px-2.5 py-1 rounded-full text-xs font-black bg-amber-500 text-white shadow-sm">QUINA • 5 ACERTOS</span>`;
+          else if (hits === 4) badge = `<span class="px-2.5 py-1 rounded-full text-xs font-black bg-orange-500 text-white shadow-sm">QUADRA • 4 ACERTOS</span>`;
+          else badge = `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">${hits} acerto${hits === 1 ? '' : 's'}</span>`;
+        }
+
+        const balls = g.nums.map(n => {
+          const isHit = drawnNumbers.length === 6 && drawnNumbers.includes(n);
+          return `<span class="inline-flex items-center justify-center w-9 h-9 rounded-full text-xs sm:text-sm font-extrabold transition ${isHit ? 'bg-emerald-600 text-white shadow-md ring-2 ring-emerald-200' : 'bg-slate-100 text-slate-800 border border-slate-200'}">${pad2(n)}</span>`;
+        }).join('');
+
+        const statusCls = g.status === 'Efetivada'
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+          : 'bg-orange-50 text-orange-700 border-orange-200';
+
+        return `<div class="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50/80 transition">
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">${balls}</div>
+          <div class="flex flex-wrap items-center gap-2 md:justify-end text-[11px]">
+            ${badge}
+            <span class="px-2 py-0.5 rounded-full border font-semibold ${statusCls}">${g.status}</span>
+            <span class="text-slate-500 font-medium">
+              <strong class="text-slate-700">${g.lotName}</strong> • Pág. ${g.page} • Conc. ${g.contest}
+            </span>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // EXPORTAÇÃO & BACKUP (JSON / CSV)
+    // =========================================================================
+    function exportJSON() {
+      if (games.length === 0) {
+        showToast('Não há jogos para exportar.', 'warning');
+        return;
+      }
+      const payload = { version: 1, exportedAt: new Date().toISOString(), lots, games };
+      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'megaaudit_backup.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Backup JSON exportado!');
+    }
+
+    function importJSON(e) {
+      const file = e.target?.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const data = JSON.parse(evt.target.result);
+          if (!Array.isArray(data.games) || !Array.isArray(data.lots)) {
+            throw new Error('Formato de backup inválido.');
+          }
+          lots = data.lots;
+          games = data.games;
+          currentPage = 1;
+          renderAll();
+          showToast(`Backup restaurado: ${games.length.toLocaleString('pt-BR')} jogos!`);
+        } catch (err) {
+          showToast('Erro ao importar JSON: ' + err.message, 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function exportCSV() {
+      if (games.length === 0) {
+        showToast('Não há jogos para exportar.', 'warning');
+        return;
+      }
+      const header = ['LOTE_PDF', 'PAGINA', 'COMPRA', 'CONCURSO', 'SITUACAO', 'QTD_DEZENAS', 'DEZENAS', 'ACERTOS'];
+      const rows = games.map(g => [
+        g.lotName,
+        g.page,
+        g.purchaseNumber || '',
+        g.contest,
+        g.status,
+        g.nums.length,
+        g.nums.map(pad2).join(' - '),
+        drawnNumbers.length === 6 ? countHits(g.nums) : ''
+      ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(';'));
+
+      const csv = '\uFEFF' + [header.join(';'), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'megaaudit_jogos.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('CSV exportado com sucesso!');
+    }
+
+    function renderAll() {
+      renderLots();
+      renderSummaryCards();
+      renderGames();
+    }
+
+    window.addEventListener('DOMContentLoaded', renderAll);
+  </script>
+</body>
+</html>
