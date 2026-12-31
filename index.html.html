@@ -656,15 +656,24 @@
         try {
           const data = JSON.parse(evt.target.result);
          if (Array.isArray(data)) {
-          games = data.map((g, i) => ({
-            id: g.id || `jogo-${i + 1}`,
-            lot: g.lot || g.lote || 'Lote Importado',
-            page: g.page || g.pagina || 1,
-            purchase: g.purchase || g.compra || '',
-            contest: g.contest || g.concurso || '3100',
-            status: g.status || g.situacao || 'Efetivada',
-            numbers: (g.numbers || g.dezenas || []).map(Number).sort((a, b) => a - b)
-          }));
+          games = data.map((g, i) => {
+            const dz = (g.numbers || g.dezenas || g.nums || []).map(Number).sort((a, b) => a - b);
+            return {
+              id: g.id || `jogo-${i + 1}`,
+              lot: g.lot || g.lote || 'Lote Importado',
+              lote: g.lote || g.lot || 'Lote Importado',
+              page: g.page || g.pagina || 1,
+              pagina: g.pagina || g.page || 1,
+              purchase: g.purchase || g.compra || '',
+              compra: g.compra || g.purchase || '',
+              contest: g.contest || g.concurso || '3100',
+              concurso: g.concurso || g.contest || '3100',
+              status: g.status || g.situacao || 'Efetivada',
+              situacao: g.situacao || g.status || 'Efetivada',
+              numbers: dz,
+              dezenas: dz
+            };
+          });
           lots = [...new Set(games.map(g => g.lot))];
         } else if (Array.isArray(data.games) && Array.isArray(data.lots)) {
           lots = data.lots;
@@ -673,6 +682,8 @@
           throw new Error('Formato de backup inválido.');
         }
         currentPage = 1;
+        renderAll();
+        showToast(`Backup restaurado: ${games.length.toLocaleString('pt-BR')} jogos!`);
         renderAll();
         showToast(`Backup restaurado: ${games.length.toLocaleString('pt-BR')} jogos!`);
         } catch (err) {
